@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>約束のネバーランド // 脱獄シミュレーター</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #181b22;
+      --border: #2a2f3a;
+      --text: #e6e8ec;
+      --muted: #9aa2b1;
+      --accent: #e05252;
+      --accent-soft: rgba(224, 82, 82, 0.15);
+      --ok: #4caf87;
+      --warn: #e0a852;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+    }
+    .container {
+      width: 100%;
+      max-width: 640px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      flex-shrink: 0;
+    }
+    .title-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .id-badge {
+      font-family: monospace;
+      background: var(--border);
+      color: var(--text);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: bold;
+    }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 6px;
+      text-align: center;
+    }
+    .stat-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 4px;
+    }
+    .stat-label { font-size: 10px; color: var(--muted); }
+    .stat-val { font-size: 15px; font-weight: bold; margin-top: 2px; }
+    .danger { color: var(--accent); }
+
+    main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .log-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--muted);
+      border-radius: 8px;
+      padding: 12px 14px;
+      line-height: 1.6;
+      font-size: 14px;
+      animation: fadeIn 0.25s ease;
+    }
+    .log-card.event { border-left-color: var(--warn); }
+    .log-card.danger { border-left-color: var(--accent); background: var(--accent-soft); }
+    .log-card.success { border-left-color: var(--ok); }
+    .log-title {
+      font-size: 12px;
+      font-weight: bold;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    footer {
+      background: var(--card);
+      border-top: 1px solid var(--border);
+      padding: 12px 16px;
+      flex-shrink: 0;
+    }
+    .choices {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    button {
+      background: #222733;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 14px;
+      font-weight: bold;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button:hover {
+      background: #2c3342;
+      border-color: #4f596e;
+    }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      text-align: center;
+    }
+    button.primary:hover {
+      background: #c84242;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title-row">
+        <span id="phase-label">PROLOGUE</span>
+        <span class="id-badge" id="id-badge">NO. -----</span>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-box"><div class="stat-label">知力</div><div class="stat-val" id="st-iq">-</div></div>
+        <div class="stat-box"><div class="stat-label">身体</div><div class="stat-val" id="st-body">-</div></div>
+        <div class="stat-box"><div class="stat-label">隠密</div><div class="stat-val" id="st-stealth">-</div></div>
+        <div class="stat-box"><div class="stat-label">絆</div><div class="stat-val" id="st-bond">-</div></div>
+        <div class="stat-box"><div class="stat-label">警戒度</div><div class="stat-val danger" id="st-susp">-</div></div>
+      </div>
+    </header>
+
+    <main id="log-area"></main>
+
+    <footer>
+      <div class="choices" id="choices-area"></div>
+    </footer>
+  </div>
+
+  <script>
+    // ====== ゲームの状態管理 ======
+    let state = {};
+
+    const FARMS = [
+      { name: "グレース＝フィールド第3プラント（高級農園）", diff: 1.0, iqBonus: 15 },
+      { name: "グレース＝フィールド第1プラント（高級農園）", diff: 1.1, iqBonus: 20 },
+      { name: "一般量産型農園", diff: 1.2, iqBonus: 0 },
+      { name: "ラムダ7214（実験農園）", diff: 1.4, iqBonus: 25 }
+    ];
+
+    function rand(min, max) {
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
+    function pick(arr) {
+      return arr[Math.floor(Math.random() * arr.length)];
+    }
+
+    function clamp(num, min, max) {
+      return Math.max(min, Math.min(max, num));
+    }
+
+    function addLog(title, text, type = "") {
+      const logArea = document.getElementById("log-area");
+      const card = document.createElement("div");
+      card.className = `log-card ${type}`;
+      card.innerHTML = `<div class="log-title">${title}</div><div>${text}</div>`;
+      logArea.appendChild(card);
+      logArea.scrollTop = logArea.scrollHeight;
+    }
+
+    // ====== 初期化・出生ガチャ ======
+    function initScreen() {
+      document.getElementById("log-area").innerHTML = "";
+      state = { phase: "TITLE" };
+      addLog("SYSTEM", "農園に新しい命が運ばれてきた。あなたの過酷で短い物語が始まる。");
+      render();
+    }
+
+    function startNewGame() {
+      document.getElementById("log-area").innerHTML = "";
+      const farm = pick(FARMS);
+      const idNum = String(rand(10000, 99999));
+
+      state = {
+        phase: "FARM",
+        age: 6,
+        escapeDay: 3,
+        idCode: idNum,
+        farm: farm,
+        iq: rand(20, 45) + farm.iqBonus,
+        body: rand(20, 45),
+        stealth: rand(15, 40),
+        bond: rand(20, 40),
+        suspicion: 0,
+        knowsTruth: false
+      };
+
+      addLog(
+        "出生 // " + farm.name,
+        `首筋に刻まれた認識番号は <b>${state.idCode}</b>。<br>白い服と優しい「ママ」に囲まれ、幸福な日常が始まった。`,
+        "event"
+      );
+      render();
+    }
+
+    // ====== 農園生活フェーズ（6歳〜10歳） ======
+    function doFarmAction(action) {
+      let msg = "";
+      if (action === "study") {
+        const gain = rand(10, 18);
+        state.iq += gain;
+        state.suspicion = clamp(state.suspicion - 5, 0, 100);
+        msg = `毎日のテストで高得点を叩き出した（知力 +${gain}）。ママは優しく微笑んでいる。`;
+      } else if (action === "tag") {
+        const gainB = rand(10, 18);
+        const gainS = rand(5, 12);
+        state.body += gainB;
+        state.stealth += gainS;
+        msg = `森を駆け回り、鬼ごっこで鍛えた（身体 +${gainB} / 隠密 +${gainS}）。`;
+      } else if (action === "library") {
+        const gain = rand(8, 15);
+        state.iq += gain;
+        state.suspicion = clamp(state.suspicion + 12, 0, 100);
+        msg = `図書室の古い蔵書や、大人の反応を観察した（知力 +${gain} / 警戒度 +12）。`;
+        if (!state.knowsTruth && Math.random() < 0.45) {
+          state.knowsTruth = true;
+          addLog("不穏な違和感", "本の蔵書票の日付が2015年で止まっている…？門の向こうに「何か」がある気がしてならない。", "danger");
+        }
+      } else if (action === "bond") {
+        const gain = rand(12, 20);
+        state.bond += gain;
+        state.suspicion = clamp(state.suspicion - 3, 0, 100);
+        msg = `兄弟たちと語り合い、強い信頼を築いた（絆 +${gain}）。`;
+      }
+
+      addLog(`${state.age}歳`, msg);
+
+      // ランダムイベント
+      if (Math.random() < 0.35) {
+        const events = [
+          () => { state.suspicion = clamp(state.suspicion + 10, 0, 100); return "夜中に目を覚ますと、ママが誰かと無線で話していた（警戒度 +10）。"; },
+          () => { state.bond += 8; return "大切な仲間が出荷され、森の向こうでの再会を約束した（絆 +8）。"; },
+          () => { state.stealth += 8; return "ママの足音を聞き分け、気配を消すコツを掴んだ（隠密 +8）。"; }
+        ];
+        const evText = pick(events)();
+        addLog("出来事", evText, "event");
+      }
+
+      // 強制出荷チェック
+      if (state.suspicion >= 100) {
+        finishGame("EARLY_SHIPPED");
+        return;
+      }
+
+      state.age += 1;
+      if (state.age >= 11) {
+        state.phase = "ESCAPE";
+        addLog(
+          "11歳 // 運命の分岐点",
+          state.knowsTruth
+            ? "門の向こうの真実を知ってしまった今、残された時間は少ない。脱獄まであと3日！"
+            : "夜、忘れ物を届けに門へ向かったあなたは、トラックの荷台で「鬼」と友人の亡骸を見てしまった。脱獄まであと3日！",
+          "danger"
+        );
+        state.knowsTruth = true;
+      }
+      render();
+    }
+
+    // ====== 脱獄フェーズ（残り3日間） ======
+    function doEscapeAction(choice) {
+      if (state.escapeDay === 3) {
+        if (choice === "scout") {
+          state.stealth += 15;
+          state.suspicion = clamp(state.suspicion + 15, 0, 100);
+          addLog("決行3日前", "高い塀の向こうをロープで下見した。そこは深い崖だった（隠密 +15 / 警戒度 +15）。");
+        } else {
+          state.bond += 15;
+          state.iq += 10;
+          addLog("決行3日前", "信頼できる仲間数人に真実を打ち明け、脱獄計画を共有した（絆 +15 / 知力 +10）。");
+        }
+      } else if (state.escapeDay === 2) {
+        if (choice === "decoy") {
+          state.iq += 15;
+          state.suspicion = clamp(state.suspicion - 10, 0, 100);
+          addLog("決行2日前", "偽の情報を流してママたちの警戒を逸らした（知力 +15 / 警戒度 -10）。");
+        } else {
+          state.body += 15;
+          state.stealth += 10;
+          addLog("決行2日前", "耳の奥の発信機を破壊する方法を密かに準備し、逃走ルートを固めた（身体 +15 / 隠密 +10）。");
+        }
+      } else if (state.escapeDay === 1) {
+        if (choice === "run_all") {
+          judgeEscape(1.0);
+          return;
+        } else {
+          judgeEscape(0.75);
+          return;
+        }
+      }
+
+      if (state.suspicion >= 100) {
+        finishGame("CAUGHT");
+        return;
+      }
+
+      state.escapeDay -= 1;
+      render();
+    }
+
+    function judgeEscape(difficultyMod) {
+      const power = (state.iq + state.body + state.stealth + state.bond) / state.farm.diff;
+      const penalty = state.suspicion * 1.1;
+      const finalScore = (power - penalty) * difficultyMod;
+
+      if (finalScore >= 165) {
+        finishGame("ESCAPED_ALL");
+      } else if (finalScore >= 105) {
+        finishGame("ESCAPED_FEW");
+      } else {
+        finishGame("CAUGHT");
+      }
+    }
+
+    // ====== 結末 ======
+    function finishGame(result) {
+      state.phase = "END";
+      if (result === "ESCAPED_ALL") {
+        addLog("ENDING // 完璧な脱獄", `認識番号 ${state.idCode} は仲間たちを率いて夜の崖を越え、自由な外の世界へと飛び出した！`, "success");
+      } else if (result === "ESCAPED_FEW") {
+        addLog("ENDING // 血と涙の脱出", `多くの犠牲を払いながらも、認識番号 ${state.idCode} は辛うじて農園の壁を越えることに成功した。鬼の世界でのサバイバルが今始まる。`, "event");
+      } else if (result === "EARLY_SHIPPED") {
+        addLog("ENDING // 予定外の出荷", `ママの警戒度が限界に達した。「…お別れよ」という声とともに、認識番号 ${state.idCode} の記録は途絶えた。`, "danger");
+      } else {
+        addLog("ENDING // 脱獄失敗", `壁の手前で追手に包囲された。認識番号 ${state.idCode} は希望を絶たれ、静かに出荷の日を迎えた。`, "danger");
+      }
+      render();
+    }
+
+    // ====== 画面描画 ======
+    function render() {
+      const phaseEl = document.getElementById("phase-label");
+      const idEl = document.getElementById("id-badge");
+      const choicesEl = document.getElementById("choices-area");
+
+      if (state.phase === "TITLE") {
+        phaseEl.textContent = "TITLE";
+        idEl.textContent = "NO. -----";
+        ["iq", "body", "stealth", "bond", "susp"].forEach(k => document.getElementById(`st-${k}`).textContent = "-");
+        choicesEl.innerHTML = `<button class="primary" onclick="startNewGame()">目を覚ます（新規スタート）</button>`;
+        return;
+      }
+
+      idEl.textContent = `NO. ${state.idCode}`;
+      document.getElementById("st-iq").textContent = state.iq;
+      document.getElementById("st-body").textContent = state.body;
+      document.getElementById("st-stealth").textContent = state.stealth;
+      document.getElementById("st-bond").textContent = state.bond;
+      document.getElementById("st-susp").textContent = `${state.suspicion}%`;
+
+      if (state.phase === "FARM") {
+        phaseEl.textContent = `農園生活 // ${state.age}歳`;
+        choicesEl.innerHTML = `
+          <button onclick="doFarmAction('study')">📖 フルスコアを狙って勉強する（知力↑ / 警戒↓）</button>
+          <button onclick="doFarmAction('tag')">🏃 鬼ごっこで身体を鍛える（身体↑ / 隠密↑）</button>
+          <button onclick="doFarmAction('library')">🔍 図書室や大人を密かに調べる（知力↑ / 警戒↑）</button>
+          <button onclick="doFarmAction('bond')">🤝 兄弟たちと絆を深める（絆↑）</button>
+        `;
+      } else if (state.phase === "ESCAPE") {
+        phaseEl.textContent = `脱獄準備 // 残り${state.escapeDay}日`;
+        if (state.escapeDay === 3) {
+          choicesEl.innerHTML = `
+            <button onclick="doEscapeAction('scout')">🧗 森の塀をロープで下見する</button>
+            <button onclick="doEscapeAction('ally')">🤫 信頼できる仲間に真実を打ち明ける</button>
+          `;
+        } else if (state.escapeDay === 2) {
+          choicesEl.innerHTML = `
+            <button onclick="doEscapeAction('decoy')">🎭 偽の情報でママを攪乱する</button>
+            <button onclick="doEscapeAction('gear')">✂️ 発信機の解除と逃走ルートを準備する</button>
+          `;
+        } else {
+          choicesEl.innerHTML = `
+            <button class="primary" onclick="doEscapeAction('run_few')">🔥 少数精鋭で今夜、確実に壁を越える</button>
+            <button class="primary" onclick="doEscapeAction('run_all')">🔥 仲間を全員連れて、奇跡を信じて脱獄する（高難度）</button>
+          `;
+        }
+      } else if (state.phase === "END") {
+        phaseEl.textContent = "記録終了";
+        choicesEl.innerHTML = `<button class="primary" onclick="startNewGame()">別の命としてやり直す</button>`;
+      }
+    }
+
+    initScreen();
+  </script>
+</body>
+</html>
